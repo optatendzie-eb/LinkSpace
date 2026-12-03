@@ -2,6 +2,6 @@ import type { Config } from "tailwindcss";
 export default {
   darkMode: "class",
   content: ["./app/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}"],
-  theme: { extend: { colors: { ac: "#5b5bf0", ac2: "#9b5cf6" } } },
+  theme: { extend: { fontFamily: { sans: ["var(--font-sans)", "system-ui", "sans-serif"] } } },
   plugins: [],
 } satisfies Config;

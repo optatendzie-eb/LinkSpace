@@ -1,6 +1,8 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import Dashboard, { type LinkRow } from "@/components/Dashboard";
+import ThemeToggle from "@/components/ThemeToggle";
 
 export const dynamic = "force-dynamic";
 
@@ -16,15 +18,21 @@ export default async function DashboardPage() {
     links = data ?? [];
   }
   return (
-    <main className="mx-auto max-w-3xl space-y-4 px-5 py-8">
-      <header className="flex items-center justify-between">
-        <div>
-          <h1 className="text-xl font-bold">Bonjour {profile?.display_name ?? user.email}</h1>
-          <p className="text-sm" style={{ color: "var(--mut)" }}>Plan : {profile?.plan ?? "free"}</p>
+    <div className="min-h-screen">
+      <header className="border-b" style={{ borderColor: "var(--line)", background: "var(--surface)" }}>
+        <div className="mx-auto flex max-w-5xl items-center justify-between px-5 py-3">
+          <Link href="/" className="text-lg font-extrabold tracking-tight">LinkSpace</Link>
+          <div className="flex items-center gap-2">
+            <span className="mut hidden text-sm sm:inline">{profile?.display_name ?? user.email}</span>
+            <span className="rounded-full px-2.5 py-0.5 text-xs font-bold" style={{ background: "var(--soft)" }}>{profile?.plan === "premium" ? "Premium" : "Gratuit"}</span>
+            <ThemeToggle />
+            <form action="/auth/signout" method="post"><button className="ghost">Déconnexion</button></form>
+          </div>
         </div>
-        <form action="/auth/signout" method="post"><button className="btn text-sm">Déconnexion</button></form>
       </header>
-      <Dashboard initialPage={page} initialLinks={links} defaultName={profile?.display_name ?? ""} />
-    </main>
+      <main className="mx-auto max-w-5xl px-5 py-6">
+        <Dashboard initialPage={page} initialLinks={links} defaultName={profile?.display_name ?? ""} />
+      </main>
+    </div>
   );
 }

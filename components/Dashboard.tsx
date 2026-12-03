@@ -2,15 +2,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/client";
+import PageContent from "@/components/PageContent";
 
 export type PageRow = { id: string; slug: string; title: string | null; bio: string | null };
 export type LinkRow = { id: string; label: string; url: string; kind: string; position: number; is_active: boolean };
 type Stats = { views: number; views7: number; clicks: number; per: Record<string, number> };
+type Tab = "links" | "profile" | "stats" | "preview";
 
 const KINDS: Record<string, string> = {
   website: "Site web", whatsapp: "WhatsApp", instagram: "Instagram", facebook: "Facebook",
   tiktok: "TikTok", youtube: "YouTube", linkedin: "LinkedIn", custom: "Bouton personnalisé",
 };
+const TABS: [Tab, string][] = [["links", "Liens"], ["profile", "Profil"], ["stats", "Statistiques"], ["preview", "Aperçu"]];
 
 function buildUrl(kind: string, value: string): string {
   const v = value.trim();
@@ -28,6 +31,7 @@ export default function Dashboard({ initialPage, initialLinks, defaultName }: { 
   const [page, setPage] = useState(initialPage);
   const [links, setLinks] = useState(initialLinks);
   const [stats, setStats] = useState<Stats | null>(null);
+  const [tab, setTab] = useState<Tab>("links");
   const [slug, setSlug] = useState("");
   const [title, setTitle] = useState(initialPage?.title ?? "");
   const [bio, setBio] = useState(initialPage?.bio ?? "");
@@ -38,6 +42,7 @@ export default function Dashboard({ initialPage, initialLinks, defaultName }: { 
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const ok = (text: string) => setMsg({ ok: true, text });
   const fail = (text: string) => setMsg({ ok: false, text });
+  useEffect(() => { if (!msg) return; const t = setTimeout(() => setMsg(null), 4000); return () => clearTimeout(t); }, [msg]);
 
   const loadStats = useCallback(async () => {
     if (!page) return;
@@ -54,13 +59,13 @@ export default function Dashboard({ initialPage, initialLinks, defaultName }: { 
   useEffect(() => { loadStats(); }, [loadStats]);
 
   async function createPage(e: React.FormEvent) {
-    e.preventDefault(); setMsg(null);
+    e.preventDefault();
     if (!/^[a-z0-9_-]{3,30}$/.test(slug)) return fail("3 à 30 caractères : lettres minuscules, chiffres, - ou _");
     const { data: { user } } = await sb.auth.getUser();
     if (!user) return fail("Session expirée, reconnectez-vous.");
     const { data, error } = await sb.from("pages").insert({ owner_id: user.id, slug, title: defaultName }).select("id, slug, title, bio").single();
     if (error) return fail(error.code === "23505" ? "Ce nom est déjà pris." : error.message);
-    setPage(data); setTitle(data.title ?? ""); ok("Page créée !");
+    setPage(data); setTitle(data.title ?? ""); ok("Page créée.");
   }
   async function saveProfile(e: React.FormEvent) {
     e.preventDefault(); if (!page) return;
@@ -104,76 +109,132 @@ export default function Dashboard({ initialPage, initialLinks, defaultName }: { 
     const n = [...links]; n[i] = { ...b, position: a.position }; n[i + d] = { ...a, position: b.position }; setLinks(n);
   }
   async function copy() {
-    try { await navigator.clipboard.writeText(`${location.origin}/${page!.slug}`); ok("URL copiée."); }
+    try { await navigator.clipboard.writeText(`${location.origin}/${page!.slug}`); ok("Adresse copiée."); }
     catch { fail("Copie impossible, copiez l’adresse à la main."); }
   }
 
-  const note = msg && <p role="alert" className={`text-sm ${msg.ok ? "text-green-600" : "text-red-500"}`}>{msg.text}</p>;
+  const toast = msg && <div role="status" className="toast" data-ok={msg.ok}>{msg.text}</div>;
 
   if (!page) {
     return (
-      <form onSubmit={createPage} className="card space-y-3 p-5">
-        <h2 className="font-semibold">Créez votre page</h2>
-        <div className="flex items-center gap-2"><span className="text-sm" style={{ color: "var(--mut)" }}>/</span>
-          <input className="inp" placeholder="votre-nom" value={slug} maxLength={30} spellCheck={false}
-            onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""))} /></div>
-        {note}<button className="btn btn-pri">Créer ma page</button>
-      </form>
+      <>
+        {toast}
+        <form onSubmit={createPage} className="card mx-auto mt-10 max-w-md space-y-4 p-6">
+          <div>
+            <h1 className="text-xl font-extrabold tracking-tight">Choisissez votre adresse</h1>
+            <p className="mut mt-1 text-sm">C’est le lien que vous partagerez partout. Vous ajouterez vos liens juste après.</p>
+          </div>
+          <label className="field"><span className="mut">/</span>
+            <input placeholder="votre-nom" value={slug} maxLength={30} spellCheck={false} autoFocus aria-label="Nom d’utilisateur"
+              onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ""))} /></label>
+          <button className="btn btn-pri w-full">Créer ma page</button>
+        </form>
+      </>
     );
   }
+
+  const showLeft = tab !== "preview";
+  const maxClicks = Math.max(1, ...Object.values(stats?.per ?? {}));
   return (
     <>
-      <section className="card flex flex-wrap items-center justify-between gap-3 p-5">
-        <div><p className="text-xs" style={{ color: "var(--mut)" }}>Votre URL publique</p><p className="font-semibold">/{page.slug}</p></div>
-        <div className="flex gap-2"><button className="btn" onClick={copy}>Copier</button><a className="btn" href={`/${page.slug}`} target="_blank" rel="noreferrer">Ouvrir</a></div>
-      </section>
-      {note}
-      <section className="grid grid-cols-3 gap-3 text-center">
-        {[["Visites", stats?.views], ["7 derniers jours", stats?.views7], ["Clics", stats?.clicks]].map(([t, n]) => (
-          <div key={t as string} className="card p-4"><p className="text-2xl font-bold">{n ?? "…"}</p><p className="text-xs" style={{ color: "var(--mut)" }}>{t}</p></div>
+      {toast}
+      <div className="card mb-5 flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+        <div className="min-w-0"><p className="mut text-xs">Votre adresse publique</p><p className="truncate font-bold">/{page.slug}</p></div>
+        <div className="flex gap-2"><button className="btn" onClick={copy}>Copier</button><a className="btn btn-pri" href={`/${page.slug}`} target="_blank" rel="noreferrer">Voir ma page</a></div>
+      </div>
+      <div role="tablist" className="seg mb-5">
+        {TABS.map(([k, t]) => (
+          <button key={k} role="tab" aria-selected={tab === k || (k === "links" && tab === "preview")} className={k === "preview" ? "lg:hidden" : ""} onClick={() => setTab(k)}>{t}</button>
         ))}
-      </section>
-      <form onSubmit={saveProfile} className="card space-y-3 p-5">
-        <h2 className="font-semibold">Profil</h2>
-        <input className="inp" placeholder="Nom affiché" value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} />
-        <textarea className="inp" placeholder="Biographie" rows={3} value={bio} maxLength={300} onChange={(e) => setBio(e.target.value)} />
-        <button className="btn btn-pri">Enregistrer</button>
-      </form>
-      <section className="card space-y-3 p-5">
-        <h2 className="font-semibold">Liens</h2>
-        {links.length === 0 && <p className="text-sm" style={{ color: "var(--mut)" }}>Aucun lien pour le moment.</p>}
-        {links.map((l, i) => (
-          <div key={l.id} className="rounded-xl border p-3" style={{ borderColor: "var(--bd)", opacity: l.is_active ? 1 : 0.55 }}>
-            {edit?.id === l.id ? (
-              <div className="space-y-2">
-                <input className="inp" value={edit.label} onChange={(e) => setEdit({ ...edit, label: e.target.value })} />
-                <input className="inp" value={edit.value} onChange={(e) => setEdit({ ...edit, value: e.target.value })} />
-                <div className="flex gap-2"><button className="btn btn-pri" onClick={() => saveEdit(l)}>OK</button><button className="btn" onClick={() => setEdit(null)}>Annuler</button></div>
-              </div>
-            ) : (
-              <>
-                <p className="font-medium">{l.label} <span className="text-xs" style={{ color: "var(--mut)" }}>· {KINDS[l.kind] ?? l.kind} · {stats?.per[l.id] ?? 0} clic(s)</span></p>
-                <p className="truncate text-xs" style={{ color: "var(--mut)" }}>{l.url}</p>
-                <div className="mt-2 flex flex-wrap gap-2 text-sm">
-                  <button className="btn" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Monter">↑</button>
-                  <button className="btn" disabled={i === links.length - 1} onClick={() => move(i, 1)} aria-label="Descendre">↓</button>
-                  <button className="btn" onClick={() => toggle(l)}>{l.is_active ? "Désactiver" : "Activer"}</button>
-                  <button className="btn" onClick={() => setEdit({ id: l.id, label: l.label, value: l.url })}>Modifier</button>
-                  <button className="btn" onClick={() => remove(l)}>Supprimer</button>
+      </div>
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className={showLeft ? "" : "hidden lg:block"}>
+          {(tab === "links" || tab === "preview") && (
+            <div className="space-y-5">
+              <form onSubmit={addLink} className="card space-y-3 p-4">
+                <h2 className="font-extrabold">Ajouter un lien</h2>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <select className="inp" value={kind} aria-label="Type de lien" onChange={(e) => setKind(e.target.value)}>
+                    {Object.entries(KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                  </select>
+                  <input className="inp" placeholder={`Titre (${KINDS[kind]})`} value={label} maxLength={80} onChange={(e) => setLabel(e.target.value)} />
                 </div>
-              </>
-            )}
+                <input className="inp" placeholder={kind === "whatsapp" ? "Numéro avec indicatif, ex. 237600000000" : "https://…"} value={value} onChange={(e) => setValue(e.target.value)} required />
+                <button className="btn btn-pri">Ajouter</button>
+              </form>
+              <div className="card overflow-hidden">
+                {links.length === 0 && <p className="mut p-5 text-sm">Aucun lien pour le moment. Ajoutez le premier ci-dessus : il apparaît tout de suite dans l’aperçu.</p>}
+                <ul>
+                  {links.map((l, i) => (
+                    <li key={l.id} className="row" style={{ opacity: l.is_active ? 1 : 0.55 }}>
+                      {edit?.id === l.id ? (
+                        <div className="w-full space-y-2">
+                          <input className="inp" value={edit.label} onChange={(e) => setEdit({ ...edit, label: e.target.value })} aria-label="Titre" />
+                          <input className="inp" value={edit.value} onChange={(e) => setEdit({ ...edit, value: e.target.value })} aria-label="Adresse du lien" />
+                          <div className="flex gap-2"><button className="btn btn-pri" onClick={() => saveEdit(l)}>Enregistrer</button><button className="btn" onClick={() => setEdit(null)}>Annuler</button></div>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="min-w-0 flex-1" style={{ flexBasis: "10rem" }}>
+                            <p className="truncate font-bold">{l.label}</p>
+                            <p className="mut truncate text-xs">{KINDS[l.kind] ?? l.kind} · {l.url}</p>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button className="ico" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Monter">↑</button>
+                            <button className="ico" disabled={i === links.length - 1} onClick={() => move(i, 1)} aria-label="Descendre">↓</button>
+                            <button role="switch" aria-checked={l.is_active} aria-label={l.is_active ? "Désactiver le lien" : "Activer le lien"} className="sw mx-1" onClick={() => toggle(l)} />
+                            <button className="ghost" onClick={() => setEdit({ id: l.id, label: l.label, value: l.url })}>Modifier</button>
+                            <button className="ghost" onClick={() => remove(l)}>Supprimer</button>
+                          </div>
+                        </>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          )}
+          {tab === "profile" && (
+            <form onSubmit={saveProfile} className="card space-y-3 p-4">
+              <h2 className="font-extrabold">Profil</h2>
+              <label className="block text-sm font-semibold">Nom affiché<input className="inp mt-1" value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} /></label>
+              <label className="block text-sm font-semibold">Biographie<textarea className="inp mt-1" rows={4} value={bio} maxLength={300} onChange={(e) => setBio(e.target.value)} /></label>
+              <p className="mut text-xs">{bio.length}/300 · La photo, la bannière et les thèmes arrivent bientôt.</p>
+              <button className="btn btn-pri">Enregistrer</button>
+            </form>
+          )}
+          {tab === "stats" && (
+            <div className="space-y-5">
+              <div className="grid grid-cols-3 gap-3">
+                {([["Visites", stats?.views], ["7 derniers jours", stats?.views7], ["Clics", stats?.clicks]] as const).map(([t, n]) => (
+                  <div key={t} className="card p-4"><p className="text-3xl font-extrabold tracking-tight">{n ?? "…"}</p><p className="mut text-xs">{t}</p></div>
+                ))}
+              </div>
+              <div className="card p-4">
+                <h2 className="mb-3 font-extrabold">Clics par lien</h2>
+                {links.length === 0 && <p className="mut text-sm">Pas encore de lien.</p>}
+                <ul className="space-y-3">
+                  {links.map((l) => {
+                    const n = stats?.per[l.id] ?? 0;
+                    return (
+                      <li key={l.id}>
+                        <div className="flex justify-between text-sm"><span className="truncate font-semibold">{l.label}</span><span className="mut">{n}</span></div>
+                        <div className="mt-1 h-1.5 rounded-full" style={{ background: "var(--soft)" }}><div className="h-full rounded-full" style={{ width: `${(n / maxClicks) * 100}%`, background: "var(--ac)" }} /></div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            </div>
+          )}
+        </div>
+        <aside className={tab === "preview" ? "" : "hidden lg:block"}>
+          <div className="lg:sticky lg:top-6">
+            <div className="phone"><div className="screen"><PageContent preview name={title || page.slug} bio={bio} links={links.filter((l) => l.is_active)} /></div></div>
+            <p className="mut mt-3 text-center text-xs">Aperçu en direct</p>
           </div>
-        ))}
-        <form onSubmit={addLink} className="space-y-2 border-t pt-3" style={{ borderColor: "var(--bd)" }}>
-          <select className="inp" value={kind} onChange={(e) => setKind(e.target.value)}>
-            {Object.entries(KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          </select>
-          <input className="inp" placeholder={`Titre (par défaut : ${KINDS[kind]})`} value={label} maxLength={80} onChange={(e) => setLabel(e.target.value)} />
-          <input className="inp" placeholder={kind === "whatsapp" ? "Numéro avec indicatif, ex. 237600000000" : "https://…"} value={value} onChange={(e) => setValue(e.target.value)} required />
-          <button className="btn btn-pri">Ajouter le lien</button>
-        </form>
-      </section>
+        </aside>
+      </div>
     </>
   );
 }

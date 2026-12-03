@@ -49,7 +49,8 @@ export default function AuthForm({ mode }: { mode: Mode }) {
   return (
     <main className="mx-auto flex min-h-screen max-w-sm items-center px-5">
       <form onSubmit={submit} className="card w-full space-y-3 p-6">
-        <h1 className="text-xl font-bold">{titles[mode]}</h1>
+        <Link href="/" className="block text-lg font-extrabold tracking-tight">LinkSpace</Link>
+        <h1 className="text-xl font-extrabold tracking-tight">{titles[mode]}</h1>
         {mode !== "reset" && <input className="inp" type="email" placeholder="Email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />}
         {mode !== "forgot" && <input className="inp" type="password" placeholder="Mot de passe" autoComplete={mode === "login" ? "current-password" : "new-password"} value={password} onChange={(e) => setPassword(e.target.value)} required />}
         {msg && <p role="alert" className={msg.ok ? "text-sm text-green-600" : "text-sm text-red-500"}>{msg.text}</p>}
